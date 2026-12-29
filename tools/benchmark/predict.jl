@@ -10,6 +10,8 @@ using DeepLittre.Adjudication: ProjectedSpan
 
 include("repositories.jl")
 include("answers.jl")
+include("rules.jl")
+include("runs.jl")
 
 function settings()
 	specification = ArgParseSettings()
@@ -248,7 +250,6 @@ end
 
 include("ollama.jl")
 include("anthropic.jl")
-include("rules.jl")
 
 function attempt_arguments(::Ollama, arguments, number::Int)
 	number == 1 && return arguments
@@ -270,33 +271,6 @@ attempt_provenance(::Anthropic, arguments, number::Int) =
 	Dict{String, Any}("attempt" => number)
 
 # ===== the run =====
-
-struct SampleItem
-	item_id::String
-	rank::Int
-	anchor::Tuple{String, Int, Int}
-	surface_sha256::String
-end
-
-function sample_items(sample_dir::AbstractString)::Vector{SampleItem}
-	lines = readlines(joinpath(sample_dir, "membership.tsv"))
-	column = Dict(
-		name => index for (index, name) in enumerate(split(popfirst!(lines), '\t'))
-	)
-	return map(lines) do line
-		fields = split(line, '\t')
-		return SampleItem(
-			fields[column["item_id"]],
-			parse(Int, fields[column["rank"]]),
-			(
-				fields[column["file"]],
-				parse(Int, fields[column["start_byte"]]),
-				parse(Int, fields[column["end_byte"]]),
-			),
-			fields[column["surface_sha256"]],
-		)
-	end
-end
 
 model_tag(model::AbstractString) = replace(model, r"[^A-Za-z0-9._-]" => "_")
 
@@ -384,10 +358,6 @@ function open_run!(
 	return nothing
 end
 
-const not_attempted = ("transport_error",)
-
-const skipped_statuses = ("missing_block", "ineligible", "surface_changed")
-
 function priced_responses(responses_path::AbstractString)
 	isfile(responses_path) || return Dict{String, Any}[]
 	responses = JSON.parse.(filter(!isempty, readlines(responses_path)))
@@ -449,19 +419,6 @@ attempts_allowed(arguments) = 1 + arguments["retries"]
 finished(progress::ItemProgress, arguments) =
 	progress.settled || progress.failures >= attempts_allowed(arguments)
 
-function append_line(path::AbstractString, line::AbstractString)
-	open(path, "a") do io
-		println(io, line)
-	end
-	return nothing
-end
-
-function record_line(record::Adjudication.ExaminationRecord)::String
-	buffer = IOBuffer()
-	Adjudication.write_json(buffer, record)
-	return String(take!(buffer))
-end
-
 struct Attempt
 	status::String
 	detail::String
@@ -476,42 +433,19 @@ function attempt(backend, arguments, prompt, harness, pass, item)::Attempt
 		failure isa InterruptException && rethrow()
 		return Attempt("transport_error", sprint(showerror, failure), nothing, nothing)
 	end
-	try
-		answer = parse_answer(reply.content)
-		record = Adjudication.commit!(
-			harness, pass, item, decision(answer.outcome, answer, item.projection.text);
-			decision_procedure = decision_procedure(backend, arguments, prompt),
-		)
-		return Attempt("committed", "", record, reply)
-	catch failure
-		failure isa UnusableAnswer && return Attempt(
-			"unusable_answer", unusable_detail(failure, reply), nothing, reply,
-		)
-		failure isa UnlocatedText && return Attempt(
-			"unlocated_text", "$(failure.label) $(repr(failure.text))", nothing, reply,
-		)
-		failure isa Adjudication.ReviewItem &&
-			return Attempt(failure.category, failure.detail, nothing, reply)
-		rethrow()
-	end
-end
-
-function rule_attempt(rule, harness, pass, item)::Attempt
-	record = Adjudication.commit!(
-		harness, pass, item, Adjudication.Decision(:negative);
-		decision_procedure = "rule/$(rule_name(rule))",
+	result = committed_answer(
+		harness, pass, item, reply.content;
+		decision_procedure = decision_procedure(backend, arguments, prompt),
 	)
-	return Attempt("committed", "", record, nothing)
+	return Attempt(result.status, full_detail(result, reply), result.record, reply)
 end
 
-function unusable_detail(failure::UnusableAnswer, reply::ModelReply)::String
-	reply.hit_token_limit || return failure.reason
-	return "$(failure.reason); stopped at the token limit " *
+function full_detail(result::CommitResult, reply::ModelReply)::String
+	cut_short = result.status == "unusable_answer" && reply.hit_token_limit
+	cut_short || return result.detail
+	return "$(result.detail); stopped at the token limit " *
 		"($(reply.answer_tokens) tokens, $(length(reply.thinking)) characters of thinking)"
 end
-
-outcome_name(::Nothing) = nothing
-outcome_name(record::Adjudication.ExaminationRecord) = String(record.outcome)
 
 item_cost(::Nothing, reply) = nothing
 item_cost(prices::Prices, ::Nothing) = nothing
@@ -550,15 +484,6 @@ function save!(
 	return nothing
 end
 
-function skipped_line(sample_item::SampleItem, status::AbstractString)
-	return JSON.json(Dict(
-		"item_id" => sample_item.item_id,
-		"rank" => sample_item.rank,
-		"surface_sha256" => sample_item.surface_sha256,
-		"status" => status,
-	))
-end
-
 spending_note(::Nothing) = ""
 spending_note(spent::Float64) = "  \$$(round(spent; digits = 2)) spent"
 
@@ -585,10 +510,6 @@ function report_progress(
 	isempty(attempt.detail) || println("    ", first(attempt.detail, 160))
 	return nothing
 end
-
-eligible(harness, pass, block) = Adjudication.population_predicate(pass.population)(
-	block.kind, get(harness.rubriques, block.source_id, nothing),
-)
 
 function main()
 	arguments = settings()
@@ -655,27 +576,17 @@ function main()
 	spent = isnothing(prices) ? nothing : run_cost(responses_path)
 	started = time()
 	for (done, sample_item) in enumerate(pending)
-		block = get(harness.blocks, sample_item.anchor, nothing)
-		if isnothing(block)
-			println("[$(sample_item.rank)] $(sample_item.item_id): no block at anchor")
-			append_line(responses_path, skipped_line(sample_item, "missing_block"))
-			continue
-		end
-		if !eligible(harness, pass, block)
-			println("[$(sample_item.rank)] $(sample_item.item_id): outside the population")
-			append_line(responses_path, skipped_line(sample_item, "ineligible"))
-			continue
-		end
-		item = Adjudication.adjudication_item(harness, block, sample_item.item_id)
-		if Adjudication.surface_sha256(item) != sample_item.surface_sha256
-			println("[$(sample_item.rank)] $(sample_item.item_id): surface changed")
-			append_line(responses_path, skipped_line(sample_item, "surface_changed"))
+		item = sampled_item(harness, pass, sample_item)
+		if item isa Unavailable
+			println("[$(sample_item.rank)] $(sample_item.item_id): $(item.status)")
+			append_line(responses_path, skipped_line(sample_item, item.status))
 			continue
 		end
 
 		rule = deciding_rule(RuleInput(item))
 		if !isnothing(rule)
-			result = rule_attempt(rule, harness, pass, item)
+			record = committed_rule(harness, pass, item, rule)
+			result = Attempt("committed", "", record, nothing)
 			provenance = Dict{String, Any}("rule" => rule_name(rule))
 			save!(
 				records_path, responses_path, sample_item,

@@ -163,3 +163,38 @@ function decision(::Positive, answer::ProposedAnswer, target::AbstractString)
 		residuals = Adjudication.residual_spans(target, [node.span for node in nodes]),
 	)
 end
+
+# ===== committing the answer =====
+
+struct CommitResult
+	status::String
+	detail::String
+	record::Union{Nothing, Adjudication.ExaminationRecord}
+end
+
+CommitResult(failure::UnusableAnswer) =
+	CommitResult("unusable_answer", failure.reason, nothing)
+
+CommitResult(failure::UnlocatedText) =
+	CommitResult("unlocated_text", "$(failure.label) $(repr(failure.text))", nothing)
+
+CommitResult(failure::Adjudication.ReviewItem) =
+	CommitResult(failure.category, failure.detail, nothing)
+
+const AnswerFailure = Union{UnusableAnswer, UnlocatedText, Adjudication.ReviewItem}
+
+function committed_answer(
+	harness, pass, item, content::AbstractString; decision_procedure::AbstractString
+)::CommitResult
+	try
+		answer = parse_answer(content)
+		record = Adjudication.commit!(
+			harness, pass, item, decision(answer.outcome, answer, item.projection.text);
+			decision_procedure,
+		)
+		return CommitResult("committed", "", record)
+	catch failure
+		failure isa AnswerFailure || rethrow()
+		return CommitResult(failure)
+	end
+end
