@@ -10,10 +10,20 @@ default_endpoint(::Anthropic) = "https://api.anthropic.com/v1/messages"
 
 default_answer_tokens(::Anthropic) = 16000
 
+const api_key = Ref("")
+
+function read_api_key(input::IO)::String
+	usage = "pipe the API key in, as in: secret anthropic | julia … predict.jl …"
+	input isa Base.TTY && error(usage)
+	key = strip(readline(input))
+	isempty(key) && error("no API key on standard input; $(usage)")
+	return key
+end
+
 function check_settings(::Anthropic, arguments)
 	arguments["effort"] in efforts ||
 		error("--effort must be one of $(join(efforts, ", "))")
-	haskey(ENV, "ANTHROPIC_API_KEY") || error("set ANTHROPIC_API_KEY")
+	api_key[] = read_api_key(stdin)
 	return nothing
 end
 
@@ -112,7 +122,7 @@ function ask_model(::Anthropic, arguments, messages)::ModelReply
 	body = request_body(Anthropic(), arguments, messages)
 	headers = [
 		"Content-Type" => "application/json",
-		"x-api-key" => ENV["ANTHROPIC_API_KEY"],
+		"x-api-key" => api_key[],
 		"anthropic-version" => anthropic_version,
 	]
 	for try_number in 1:retry_limit
