@@ -16,27 +16,28 @@ end
 slice(text::AbstractString, span) =
 	SubString(text, span.start_byte, prevind(text, span.end_byte))
 
+# outer marks open first and close last where several fall at one position
 function marks(record)
-	found = Tuple{Int, Bool, Int, String}[]
+	found = Tuple{NTuple{4, Int}, String}[]
+	function enclose!(span, depth, opening, closing)
+		push!(found, ((span.start_byte, 1, -span.end_byte, depth), opening))
+		push!(found, ((span.end_byte, 0, -span.start_byte, -depth), closing))
+		return nothing
+	end
+	foreach(residual -> enclose!(residual, 0, "«", "»"), record.residuals)
 	for assertion in record.assertions
-		push!(found, (assertion.span.start_byte, true, 1, "⟦"))
-		push!(found, (assertion.span.end_byte, false, 1, "⟧"))
+		enclose!(assertion.span, 1, "⟦", "⟧")
 		for constituent in assertion.constituents
-			push!(found, (constituent.span.start_byte, true, 2, "[$(constituent.name) "))
-			push!(found, (constituent.span.end_byte, false, 2, "]"))
+			enclose!(constituent.span, 2, "[$(constituent.name) ", "]")
 		end
 	end
-	for residual in record.residuals
-		push!(found, (residual.start_byte, true, 0, "«"))
-		push!(found, (residual.end_byte, false, 0, "»"))
-	end
-	return sort(found; by = mark -> (mark[1], mark[2], mark[2] ? mark[3] : -mark[3]))
+	return sort(found; by = first)
 end
 
 function annotated(text::AbstractString, record)
 	buffer = IOBuffer()
 	position = 1
-	for (at, _, _, mark) in marks(record)
+	for ((at, _...), mark) in marks(record)
 		print(buffer, SubString(text, position, prevind(text, at)), mark)
 		position = at
 	end

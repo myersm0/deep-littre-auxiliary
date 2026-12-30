@@ -53,7 +53,7 @@
 		end
 	end
 
-	# both rejections are expected to change with the new geometry
+	# expected to change once the runner joins nodes that repeat a form
 	@testset "one form with two glosses is rejected" begin
 		@test category(item_opening("Traîner dans la boue"), [
 			ProposedNode(["Traîner dans la boue"], "traîner dans les rues boueuses."),
@@ -61,13 +61,31 @@
 		]) == "structural_conflict"
 	end
 
-	@testset "a form inside another form's gloss is rejected" begin
+	@testset "a form inside another form's gloss is accepted and drawn inside it" begin
+		item = item_opening("Payer les boues et lanternes")
+		outer = ProposedNode(
+			["Payer les boues et lanternes"],
+			"se disait autrefois de la taxe à payer pour boues et lanternes.",
+		)
+		drawn(inner) = annotated(
+			item.projection.text, committed(item, [outer, ProposedNode([inner], "")]),
+		)
+		@test drawn("taxe à payer") ==
+			"⟦[form Payer les boues et lanternes], [gloss se disait autrefois de la " *
+			"⟦[form taxe à payer]⟧ pour boues et lanternes.]⟧"
+		@test drawn("se disait") ==
+			"⟦[form Payer les boues et lanternes], [gloss ⟦[form se disait]⟧ " *
+			"autrefois de la taxe à payer pour boues et lanternes.]⟧"
+		@test drawn("pour boues et lanternes.") ==
+			"⟦[form Payer les boues et lanternes], [gloss se disait autrefois de la " *
+			"taxe à payer ⟦[form pour boues et lanternes.]⟧]⟧"
+	end
+
+	@testset "a gloss repeated as a form is rejected" begin
+		gloss = "se disait autrefois de la taxe à payer pour boues et lanternes."
 		@test category(item_opening("Payer les boues et lanternes"), [
-			ProposedNode(
-				["Payer les boues et lanternes"],
-				"se disait autrefois de la taxe à payer pour boues et lanternes.",
-			),
-			ProposedNode(["taxe à payer"], ""),
+			ProposedNode(["Payer les boues et lanternes"], gloss),
+			ProposedNode([gloss], ""),
 		]) == "structural_conflict"
 	end
 end
