@@ -16,11 +16,9 @@ function as_proposed(target, assertion)::ProposedNode
 	)
 end
 
-gloss_spans(node::LocatedNode) = isnothing(node.gloss) ? ProjectedSpan[] : [node.gloss]
-
 function relocated(target, assertions)
 	return [
-		(node.forms, gloss_spans(node))
+		(node.forms, node.glosses)
 		for node in located_nodes(
 			target, [as_proposed(target, assertion) for assertion in assertions],
 		)

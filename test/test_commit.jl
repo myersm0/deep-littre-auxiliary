@@ -53,12 +53,21 @@
 		end
 	end
 
-	# expected to change once the runner joins nodes that repeat a form
-	@testset "one form with two glosses is rejected" begin
-		@test category(item_opening("Traîner dans la boue"), [
+	@testset "one form given twice, with two glosses, is one node" begin
+		item = item_opening("Traîner dans la boue")
+		record = committed(item, [
 			ProposedNode(["Traîner dans la boue"], "traîner dans les rues boueuses."),
 			ProposedNode(["Traîner dans la boue"], "diffamer."),
-		]) == "structural_conflict"
+		])
+		@test annotated(item.projection.text, record) ==
+			"⟦[form Traîner dans la boue], [gloss traîner dans les rues boueuses.] " *
+			"Fig. [gloss diffamer.]⟧"
+	end
+
+	@testset "the same node given twice is rejected" begin
+		same = ProposedNode(["Traîner dans la boue"], "traîner dans les rues boueuses.")
+		@test category(item_opening("Traîner dans la boue"), [same, same]) ==
+			"structural_conflict"
 	end
 
 	@testset "a form inside another form's gloss is accepted and drawn inside it" begin

@@ -61,7 +61,8 @@ end
 	end
 
 	@testset "a blank form is refused" begin
-		@test_broken isempty(occurrences(target, ""))
+		@test_throws UnlocatedText found("")
+		@test_throws UnlocatedText found("  ")
 	end
 end
 
@@ -76,7 +77,104 @@ end
 	@test text_at(target, node.span) == target
 	@test [text_at(target, form) for form in node.forms] ==
 		["Rendre le dernier soupir", "les derniers soupirs"]
-	@test text_at(target, node.gloss) == "mourir."
+	@test text_at(target, only(node.glosses)) == "mourir."
 
 	@test isempty(located_nodes(target, [ProposedNode(String[], "")]))
+end
+
+@testset "a form is taken from the copy nearest before its gloss" begin
+	located(target, nodes...) = located_nodes(target, collect(ProposedNode, nodes))
+	starts(node) = [form.start_byte for form in node.forms]
+	byte_of(target, pattern) = first(findlast(pattern, target))
+
+	@testset "a copy in the heading is passed over" begin
+		target = "Avoir affaire. On dit avoir affaire, être occupé."
+		node = only(located(target, ProposedNode(["avoir affaire"], "être occupé.")))
+		@test starts(node) == [byte_of(target, "avoir affaire")]
+		repeated = "Aider à. Remarque. Aider à, prêter secours."
+		node = only(located(repeated, ProposedNode(["Aider à"], "prêter secours.")))
+		@test starts(node) == [byte_of(repeated, "Aider à")]
+	end
+
+	@testset "several forms are taken working back from the gloss" begin
+		target = "Bien, mal. Un bien, un mal, choses contraires."
+		node = only(located(target, ProposedNode(["Un bien", "un mal"], "choses contraires.")))
+		@test starts(node) == [byte_of(target, "Un bien"), byte_of(target, "un mal")]
+
+		twice = "La mouche, mouche à miel ; la mouche, mouche à miel, abeille."
+		node = only(
+			located(twice, ProposedNode(["la mouche", "mouche à miel"], "abeille.")),
+		)
+		@test starts(node) ==
+			[byte_of(twice, "la mouche"), byte_of(twice, "mouche à miel")]
+	end
+
+	@testset "part of a longer word is not a copy" begin
+		target = "Air, terme de l'éclairage, vent."
+		node = only(located(target, ProposedNode(["Air"], "vent.")))
+		@test starts(node) == [1]
+		lowercase_target = "Un air, dans un éclair, vent."
+		node = only(located(lowercase_target, ProposedNode(["air"], "vent.")))
+		@test text_at(lowercase_target, only(node.forms)) == "air"
+	end
+
+	@testset "a form with no copy before its gloss stays where it was" begin
+		target = "Petits bâtiments nommés vaisseaux plats."
+		node = only(
+			located(target, ProposedNode(["vaisseaux plats."], "Petits bâtiments")),
+		)
+		@test text_at(target, only(node.forms)) == "vaisseaux plats."
+	end
+
+	@testset "a form without a gloss takes the first copy, as before" begin
+		node = only(located("Un bien, un autre, un bien.", ProposedNode(["Un bien"], "")))
+		@test starts(node) == [1]
+	end
+end
+
+@testset "nodes that repeat a form are joined" begin
+	located(target, nodes...) = located_nodes(target, collect(ProposedNode, nodes))
+	glosses(target, node) = [text_at(target, gloss) for gloss in node.glosses]
+
+	@testset "each gloss is looked for after the one before" begin
+		target = "Mettre à bas, jeter bas. Fig. jeter bas."
+		node = only(
+			located(
+				target,
+				ProposedNode(["Mettre à bas"], "jeter bas."),
+				ProposedNode(["Mettre à bas"], "jeter bas."),
+			),
+		)
+		@test [gloss.start_byte for gloss in node.glosses] ==
+			first.(findall("jeter bas.", target))
+	end
+
+	@testset "a form printed twice stays two nodes" begin
+		target = "Mettre à bas, démolir. Mettre à bas, enfanter."
+		nodes = located(
+			target,
+			ProposedNode(["Mettre à bas"], "démolir."),
+			ProposedNode(["Mettre à bas"], "enfanter."),
+		)
+		@test glosses(target, nodes[1]) == ["démolir."]
+		@test glosses(target, nodes[2]) == ["enfanter."]
+	end
+
+	@testset "a later copy does not draw a gloss away from the form before it" begin
+		target = "Mettre à bas, démolir. Fig. ruiner. Mettre à bas, enfanter."
+		nodes = located(
+			target,
+			ProposedNode(["Mettre à bas"], "démolir."),
+			ProposedNode(["Mettre à bas"], "ruiner."),
+			ProposedNode(["Mettre à bas"], "enfanter."),
+		)
+		@test [glosses(target, node) for node in nodes] ==
+			[["démolir.", "ruiner."], ["enfanter."]]
+	end
+
+	@testset "the same node given twice is not joined to itself" begin
+		target = "Mettre à bas, démolir."
+		same = ProposedNode(["Mettre à bas"], "démolir.")
+		@test length(located(target, same, same)) == 2
+	end
 end

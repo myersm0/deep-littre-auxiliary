@@ -97,12 +97,13 @@
 	sample_dir = write_sample(mktempdir())
 	no_blocks = Set{Tuple{String, String}}()
 
-	function replayed(responses, records; protected = no_blocks)
+	function replayed(responses, records; protected = no_blocks, against = nothing)
 		run_dir = write_run(mktempdir(), responses, records)
 		output_dir = joinpath(mktempdir(), "replay")
 		changes = redirect_stdout(devnull) do
 			ReplayTool.replay(
-				harness, pass, sample_dir, run_dir, output_dir; protected,
+				harness, pass, sample_dir, run_dir, output_dir;
+				protected, against = something(against, run_dir),
 			)
 		end
 		return changes, output_dir
@@ -175,6 +176,29 @@
 		@test changes == Dict("failed before, commits now" => 1)
 		@test isempty(read_output(output_dir, "changes.txt"))
 		@test occursin("not listed", read_output(output_dir, "summary.txt"))
+	end
+
+	@testset "a replay can be compared with an earlier replay" begin
+		were_rejected = [saved(1, "unlocated_text", femme_answer)]
+		_, earlier = replayed(were_rejected, [])
+		changes, _ = replayed(were_rejected, []; against = earlier)
+		@test changes == Dict("same record" => 1)
+		@test_throws "does not cover" replayed(responses, records; against = earlier)
+	end
+
+	@testset "what to look out for is counted and listed" begin
+		gloss_first = positive("femme dont la fidélité", "Femme de bien")
+		_, output_dir = replayed([saved(1, "unlocated_text", gloss_first)], [])
+		@test occursin(
+			r"a gloss before its form +1\b", read_output(output_dir, "summary.txt"),
+		)
+		@test occursin("[gloss Femme de bien]", read_output(output_dir, "traits.txt"))
+
+		_, output_dir = replayed(
+			[saved(1, "unlocated_text", gloss_first)], [];
+			protected = Set([(first(sample_item(1).anchor), sample_item(1).surface_sha256)]),
+		)
+		@test isempty(read_output(output_dir, "traits.txt"))
 	end
 
 	@testset "an existing directory is left alone" begin

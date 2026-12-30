@@ -72,6 +72,7 @@ function folded(text::AbstractString)::FoldedText
 end
 
 function occurrences(target::AbstractString, fragment::AbstractString)
+	isempty(fragment) && return UnitRange{Int}[]
 	exact = findall(fragment, target)
 	isempty(exact) || return exact
 	folded_target = folded(target)
@@ -115,35 +116,127 @@ function locate(
 	return projected(target, token_extent(target, chosen))
 end
 
+is_word_character(character::Char) = isletter(character) || isdigit(character)
+
+function is_whole_words(target::AbstractString, found::UnitRange{Int})::Bool
+	before = prevind(target, first(found))
+	after = nextind(target, last(found))
+	continues_before = before >= 1 && is_word_character(target[before])
+	continues_after = after <= ncodeunits(target) && is_word_character(target[after])
+	return !continues_before && !continues_after
+end
+
+function copies_before(target::AbstractString, fragment::AbstractString, limit::Int)
+	copies = [
+		projected(target, token_extent(target, found))
+		for found in occurrences(target, strip(fragment))
+		if is_whole_words(target, found)
+	]
+	return filter(copy -> copy.end_byte <= limit, copies)
+end
+
 struct LocatedNode
 	span::ProjectedSpan
 	forms::Vector{ProjectedSpan}
-	gloss::Union{Nothing, ProjectedSpan}
+	glosses::Vector{ProjectedSpan}
+end
+
+function LocatedNode(forms::Vector{ProjectedSpan}, glosses::Vector{ProjectedSpan})
+	parts = vcat(forms, glosses)
+	span = ProjectedSpan(
+		minimum(part -> part.start_byte, parts), maximum(part -> part.end_byte, parts),
+	)
+	return LocatedNode(span, sort(forms; by = form -> form.start_byte), glosses)
+end
+
+function locate_forms(
+	target::AbstractString, node::ProposedNode, cursor::Int,
+)::Vector{ProjectedSpan}
+	forms = ProjectedSpan[]
+	for form in node.forms
+		push!(forms, locate(target, form, "form", cursor))
+		cursor = last(forms).end_byte
+	end
+	return forms
+end
+
+# works back from the gloss; keeps the forms as they are if one has no copy before it
+function nearest_forms(
+	target::AbstractString,
+	node::ProposedNode,
+	forms::Vector{ProjectedSpan},
+	gloss::ProjectedSpan,
+)::Vector{ProjectedSpan}
+	nearest = copy(forms)
+	limit = gloss.start_byte
+	for index in sortperm(forms; by = form -> form.start_byte, rev = true)
+		copies = copies_before(target, node.forms[index], limit)
+		isempty(copies) && return forms
+		nearest[index] = last(copies)
+		limit = nearest[index].start_byte
+	end
+	return nearest
+end
+
+with_gloss(node::LocatedNode, gloss::ProjectedSpan) =
+	LocatedNode(node.forms, vcat(node.glosses, gloss))
+
+function glossed_node_index(
+	located::Vector{LocatedNode}, form_choices::Vector{ProjectedSpan}...,
+)::Union{Nothing, Int}
+	in_source_order = [
+		sort(forms; by = form -> form.start_byte)
+		for forms in form_choices if !isempty(forms)
+	]
+	return findfirst(located) do node
+		return !isempty(node.glosses) && node.forms in in_source_order
+	end
+end
+
+function further_gloss(
+	target::AbstractString, node::LocatedNode, gloss::AbstractString,
+)::Union{Nothing, ProjectedSpan}
+	glosses_end = last(node.glosses).end_byte
+	further = locate(target, gloss, "gloss", glosses_end)
+	further.start_byte >= glosses_end || return nothing
+	return further
+end
+
+function place_glossed!(
+	located::Vector{LocatedNode}, target::AbstractString, node::ProposedNode, cursor::Int,
+)::Int
+	forms = locate_forms(target, node, cursor)
+	forms_end = isempty(forms) ? cursor : last(forms).end_byte
+	gloss = locate(target, node.gloss, "gloss", forms_end)
+	nearest = nearest_forms(target, node, forms, gloss)
+
+	index = glossed_node_index(located, forms, nearest)
+	if !isnothing(index)
+		further = further_gloss(target, located[index], node.gloss)
+		if !isnothing(further)
+			located[index] = with_gloss(located[index], further)
+			return further.end_byte
+		end
+	end
+	push!(located, LocatedNode(nearest, [gloss]))
+	return gloss.end_byte
+end
+
+function place_unglossed!(
+	located::Vector{LocatedNode}, target::AbstractString, node::ProposedNode, cursor::Int,
+)::Int
+	isempty(node.forms) && return cursor
+	forms = locate_forms(target, node, cursor)
+	push!(located, LocatedNode(forms, ProjectedSpan[]))
+	return last(forms).end_byte
 end
 
 function located_nodes(target::AbstractString, nodes::Vector{ProposedNode})
 	cursor = 1
 	located = LocatedNode[]
 	for node in nodes
-		forms = ProjectedSpan[]
-		for form in node.forms
-			span = locate(target, form, "form", cursor)
-			push!(forms, span)
-			cursor = span.end_byte
-		end
-		gloss = nothing
-		if !isempty(node.gloss)
-			gloss = locate(target, node.gloss, "gloss", cursor)
-			cursor = gloss.end_byte
-		end
-		parts = isnothing(gloss) ? forms : vcat(forms, gloss)
-		isempty(parts) && continue
-		span = ProjectedSpan(
-			minimum(part -> part.start_byte, parts),
-			maximum(part -> part.end_byte, parts),
-		)
-		in_source_order = sort(forms; by = form -> form.start_byte)
-		push!(located, LocatedNode(span, in_source_order, gloss))
+		place! = isempty(node.gloss) ? place_unglossed! : place_glossed!
+		cursor = place!(located, target, node, cursor)
 	end
 	return located
 end
@@ -157,7 +250,7 @@ function decision(::Positive, answer::ProposedAnswer, target::AbstractString)
 		:positive;
 		exhaustive = true,
 		selections = [
-			Adjudication.FormSelection(node.span, node.forms, node.gloss)
+			Adjudication.FormSelection(node.span, node.forms, node.glosses)
 			for node in nodes
 		],
 		residuals = Adjudication.residual_spans(target, [node.span for node in nodes]),

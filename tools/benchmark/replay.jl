@@ -29,7 +29,11 @@ function settings()
 			help = "default: the sample directory whose predictions/ holds the run"
 			default = nothing
 		"--output"
-			help = "default <run_dir>__replay-<deep-littre commit>"
+			help = "default <run_dir>__replay-<deep-littre commit>-<auxiliary commit>, " *
+				"with -dirty after a commit whose checkout has uncommitted edits"
+			default = nothing
+		"--against"
+			help = "compare with this run or replay instead of with run_dir itself"
 			default = nothing
 		"--patches"
 			default = default_patches
@@ -179,7 +183,33 @@ end
 target_text(item::Adjudication.AdjudicationItem) = item.projection.text
 target_text(::Unavailable) = ""
 
-# ===== protected samples stay out of the listing =====
+# ===== what to look out for in a record =====
+
+glosses_of(assertion) = filter(part -> part.name == "gloss", assertion.constituents)
+
+starts_with_gloss(assertion) = argmin(
+	part -> part.span.start_byte, assertion.constituents,
+).name == "gloss"
+
+is_inside(inner, outer) =
+	inner !== outer && Adjudication.projected_covers(outer.span, inner.span)
+
+const traits = (
+	"a form inside a gloss" => record -> any(
+		is_inside(inner, outer)
+		for outer in record.assertions for inner in record.assertions
+	),
+	"a form with several glosses" =>
+		record -> any(node -> length(glosses_of(node)) > 1, record.assertions),
+	"a gloss before its form" => record -> any(starts_with_gloss, record.assertions),
+)
+
+traits_of(fate::Fate) = String[]
+
+traits_of(fate::Committed) =
+	[name for (name, has_trait) in traits if has_trait(only(fate.records))]
+
+# ===== protected samples stay out of the listings =====
 
 const BlockKey = Tuple{String, String}
 
@@ -205,11 +235,19 @@ end
 
 function list_change(io::IO, sample_item, item, kind, before, after)
 	target = target_text(item)
-	println(io, "[$(sample_item.rank)] $(sample_item.item_id)  $(kind)")
+	heading = join([kind; traits_of(after)], "; ")
+	println(io, "[$(sample_item.rank)] $(sample_item.item_id)  $(heading)")
 	for (label, fate) in (("before", before), ("after", after))
 		println(io, "  $(label)")
 		print_wrapped(io, "    ", shown(fate, target))
 	end
+	println(io)
+	return nothing
+end
+
+function list_trait(io::IO, sample_item, item, trait, fate)
+	println(io, "[$(sample_item.rank)] $(sample_item.item_id)  $(trait)")
+	print_wrapped(io, "    ", shown(fate, target_text(item)))
 	println(io)
 	return nothing
 end
@@ -262,64 +300,89 @@ function report!(progress::Progress, done::Int)
 	return nothing
 end
 
-function summarize(io::IO, changes::Dict{String, Int}, duplicated::Int, hidden::Int)
-	total = sum(values(changes); init = 0)
-	for (kind, count) in sort(collect(changes); by = last, rev = true)
-		println(io, "  $(rpad(kind, 34)) $(lpad(count, 7))")
-	end
+struct Tally
+	changes::Dict{String, Int}
+	traits::Dict{String, Int}
+	hidden::Base.RefValue{Int}
+end
+
+Tally() = Tally(Dict{String, Int}(), Dict{String, Int}(), Ref(0))
+
+increment!(counts::Dict{String, Int}, key) = counts[key] = get(counts, key, 0) + 1
+
+print_counts(io::IO, counts) = foreach(counts) do (name, count)
+	println(io, "  $(rpad(name, 34)) $(lpad(count, 7))")
+end
+
+function summarize(io::IO, tally::Tally, duplicated::Int)
+	changes = tally.changes
+	print_counts(io, sort(collect(changes); by = last, rev = true))
 	differing = sum(
 		(count for (kind, count) in changes if !(kind in unchanged)); init = 0,
 	)
-	println(io, "\n$(differing) of $(total) blocks differ")
+	println(io, "\n$(differing) of $(sum(values(changes); init = 0)) blocks differ")
+	tally.hidden[] == 0 || println(
+		io, "$(tally.hidden[]) of them are in protected samples and not listed",
+	)
 	duplicated == 0 || println(
 		io, "$(duplicated) blocks have more than one original record; any may match",
 	)
-	hidden == 0 || println(
-		io, "$(hidden) of the differing blocks are in protected samples and not listed",
-	)
+	println(io, "\nblocks whose record has, changed or not:")
+	print_counts(io, [name => get(tally.traits, name, 0) for (name, _) in traits])
 	return nothing
 end
 
 function replay(
-	harness, pass, sample_dir, run_dir, output_dir; protected::Set{BlockKey},
+	harness, pass, sample_dir, run_dir, output_dir;
+	against::AbstractString = run_dir, protected::Set{BlockKey},
 )::Dict{String, Int}
 	ispath(output_dir) && error("$(output_dir) already exists; not touching it")
 	header = TOML.parsefile(joinpath(run_dir, "run.toml"))
 	attempts = read_attempts(run_dir)
-	records = read_block_records(run_dir)
+	earlier_attempts = read_attempts(against)
+	earlier_records = read_block_records(against)
 	answered = filter(
 		sample_item -> haskey(attempts, sample_item.item_id), sample_items(sample_dir),
 	)
+	all(sample_item -> haskey(earlier_attempts, sample_item.item_id), answered) ||
+		error("$(against) does not cover every block of $(run_dir)")
 
 	mkpath(output_dir)
 	open(joinpath(output_dir, "run.toml"), "w") do io
 		TOML.print(io, replay_header(run_dir, header); sorted = true)
 	end
-	records_io = open(joinpath(output_dir, "records.jsonl"), "w")
-	responses_io = open(joinpath(output_dir, "responses.jsonl"), "w")
-	changes_io = open(joinpath(output_dir, "changes.txt"), "w")
+	output_io(name) = open(joinpath(output_dir, name), "w")
+	records_io = output_io("records.jsonl")
+	responses_io = output_io("responses.jsonl")
+	changes_io = output_io("changes.txt")
+	traits_io = output_io("traits.txt")
 
-	changes = Dict{String, Int}()
-	hidden = 0
+	tally = Tally()
 	progress = Progress(length(answered))
 	try
 		for (done, sample_item) in enumerate(answered)
 			item = sampled_item(harness, pass, sample_item)
-			item_attempts = attempts[sample_item.item_id]
 			before = original_fate(
-				item_attempts, get(records, sample_item.anchor, Records()),
+				earlier_attempts[sample_item.item_id],
+				get(earlier_records, sample_item.anchor, Records()),
 			)
 			after, responses = replayed_fate(
-				harness, pass, item, item_attempts, header["decision_procedure"],
+				harness, pass, item, attempts[sample_item.item_id],
+				header["decision_procedure"],
 			)
 			after isa Committed && println(records_io, record_line(only(after.records)))
 			foreach(response -> println(responses_io, JSON.json(response)), responses)
 
+			is_protected = block_key(sample_item) in protected
+			for trait in traits_of(after)
+				increment!(tally.traits, trait)
+				is_protected || list_trait(traits_io, sample_item, item, trait, after)
+			end
 			kind = change(before, after)
-			changes[kind] = get(changes, kind, 0) + 1
+			increment!(tally.changes, kind)
 			if !(kind in unchanged)
-				if block_key(sample_item) in protected
-					hidden += 1
+				if is_protected
+					tally.hidden[] += 1
 				else
 					list_change(changes_io, sample_item, item, kind, before, after)
 				end
@@ -327,14 +390,19 @@ function replay(
 			report!(progress, done)
 		end
 	finally
-		foreach(close, (records_io, responses_io, changes_io))
+		foreach(close, (records_io, responses_io, changes_io, traits_io))
 	end
 
-	duplicated = count(block_records -> length(block_records) > 1, values(records))
+	duplicated = count(records -> length(records) > 1, values(earlier_records))
 	open(joinpath(output_dir, "summary.txt"), "w") do io
-		summarize(io, changes, duplicated, hidden)
+		summarize(io, tally, duplicated)
 	end
-	return changes
+	return tally.changes
+end
+
+function code_label(root::AbstractString)::String
+	edits = git_value(root, `git status --porcelain --untracked-files=no`)
+	return first(commit(root), 7) * (isempty(edits) ? "" : "-dirty")
 end
 
 function main()
@@ -343,7 +411,7 @@ function main()
 	sample_dir = something(arguments["sample-dir"], dirname(dirname(run_dir)))
 	output_dir = something(
 		arguments["output"],
-		"$(run_dir)__replay-$(first(commit(deep_littre_root), 7))",
+		"$(run_dir)__replay-$(code_label(deep_littre_root))-$(code_label(repository_root))",
 	)
 	manifest = TOML.parsefile(joinpath(sample_dir, "manifest.toml"))
 	header = TOML.parsefile(joinpath(run_dir, "run.toml"))
@@ -355,7 +423,10 @@ function main()
 	pass.pass_version == manifest["pass_version"] ||
 		error("sample was drawn under $(pass.pass) v$(manifest["pass_version"])")
 
-	println("deep-littre: $(deep_littre_root) at $(commit(deep_littre_root))")
+	against = rstrip(abspath(something(arguments["against"], run_dir)), '/')
+	println("deep-littre: $(deep_littre_root) at $(code_label(deep_littre_root))")
+	println("deep-littre-auxiliary: at $(code_label(repository_root))")
+	println("comparing with $(basename(against))")
 	println("kept out of the listing: ", join(basename.(protected_sample_dirs()), ", "))
 	println("loading corpus…")
 	documents = Source.read_corpus(
@@ -367,7 +438,7 @@ function main()
 	println("reading $(basename(run_dir))…")
 	replay(
 		harness, pass, sample_dir, run_dir, output_dir;
-		protected = protected_blocks(protected_sample_dirs()),
+		against, protected = protected_blocks(protected_sample_dirs()),
 	)
 
 	println("\n", read(joinpath(output_dir, "summary.txt"), String))
