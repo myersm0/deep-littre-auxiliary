@@ -30,7 +30,8 @@ function settings()
 			default = nothing
 		"--output"
 			help = "default <run_dir>__replay-<deep-littre commit>-<auxiliary commit>, " *
-				"with -dirty after a commit whose checkout has uncommitted edits"
+				"with -dirty after a commit whose checkout has uncommitted edits, and " *
+				"tree-<hash> for a deep-littre that Pkg installed from a branch"
 			default = nothing
 		"--against"
 			help = "compare with this run or replay instead of with run_dir itself"
@@ -216,14 +217,18 @@ const BlockKey = Tuple{String, String}
 block_key(sample_item::SampleItem)::BlockKey =
 	(first(sample_item.anchor), sample_item.surface_sha256)
 
-function protected_sample_dirs()::Vector{String}
-	samples_dir = joinpath(repository_root, "benchmark", "samples")
-	isdir(samples_dir) || return String[]
-	return filter(readdir(samples_dir; join = true)) do sample_dir
+function protected_sample_dirs(
+	samples_dir::AbstractString = joinpath(repository_root, "benchmark", "samples"),
+)::Vector{String}
+	isdir(samples_dir) ||
+		error("no samples at $(samples_dir), so protected blocks can't be told apart")
+	sample_dirs = filter(readdir(samples_dir; join = true)) do sample_dir
 		manifest_path = joinpath(sample_dir, "manifest.toml")
 		isfile(manifest_path) || return false
 		return TOML.parsefile(manifest_path)["role"] in ("protected", "final")
 	end
+	isempty(sample_dirs) && error("no protected or final sample in $(samples_dir)")
+	return sample_dirs
 end
 
 function protected_blocks(sample_dirs::Vector{String})::Set{BlockKey}
@@ -255,7 +260,7 @@ end
 # ===== the replay's own run directory =====
 
 const run_provenance = (
-	"repository_commit", "repository_dirty", "deep_littre_commit", "deep_littre_dirty",
+	"repository_commit", "repository_dirty", deep_littre_state_keys...,
 	"auxiliary_commit", "auxiliary_dirty", "julia_version", "started_utc",
 )
 
@@ -400,18 +405,13 @@ function replay(
 	return tally.changes
 end
 
-function code_label(root::AbstractString)::String
-	edits = git_value(root, `git status --porcelain --untracked-files=no`)
-	return first(commit(root), 7) * (isempty(edits) ? "" : "-dirty")
-end
-
 function main()
 	arguments = settings()
 	run_dir = rstrip(abspath(arguments["run_dir"]), '/')
 	sample_dir = something(arguments["sample-dir"], dirname(dirname(run_dir)))
 	output_dir = something(
 		arguments["output"],
-		"$(run_dir)__replay-$(code_label(deep_littre_root))-$(code_label(repository_root))",
+		"$(run_dir)__replay-$(code_label(deep_littre_source()))-$(code_label(repository_root))",
 	)
 	manifest = TOML.parsefile(joinpath(sample_dir, "manifest.toml"))
 	header = TOML.parsefile(joinpath(run_dir, "run.toml"))
@@ -424,7 +424,7 @@ function main()
 		error("sample was drawn under $(pass.pass) v$(manifest["pass_version"])")
 
 	against = rstrip(abspath(something(arguments["against"], run_dir)), '/')
-	println("deep-littre: $(deep_littre_root) at $(code_label(deep_littre_root))")
+	println("deep-littre: $(deep_littre_root) at $(code_label(deep_littre_source()))")
 	println("deep-littre-auxiliary: at $(code_label(repository_root))")
 	println("comparing with $(basename(against))")
 	println("kept out of the listing: ", join(basename.(protected_sample_dirs()), ", "))

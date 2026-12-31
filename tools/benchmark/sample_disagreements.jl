@@ -8,6 +8,7 @@ using Unicode
 using DeepLittre
 
 include("repositories.jl")
+include("headwords.jl")
 
 function settings()
 	specification = ArgParseSettings()
@@ -59,11 +60,6 @@ end
 
 column_index(header::AbstractString) =
 	Dict(name => index for (index, name) in enumerate(split(header, '\t')))
-
-function initial(headword::AbstractString)::Union{Char, Nothing}
-	isempty(headword) && return nothing
-	return first(uppercase(Unicode.normalize(headword; stripmark = true)))
-end
 
 is_agreement(category::AbstractString) = startswith(category, "agree, ")
 
@@ -180,6 +176,7 @@ function sample_manifest(subset_manifest, arguments, details)
 		"sample_id", "created_utc", "role", "frame", "design", "subset_of",
 		"headword_initials", "sample_size", "seed", "rng", "sample_hash",
 		"inclusion_probability", "repository_commit", "repository_dirty",
+		deep_littre_state_keys...,
 	)
 	carried = filter(pair -> !(first(pair) in not_carried), subset_manifest)
 	return merge(carried, Dict(

@@ -123,7 +123,7 @@
 		header = TOML.parsefile(joinpath(output_dir, "run.toml"))
 		@test header["sample_id"] == "sample"
 		@test header["original_run"]["repository_commit"] == "0123456"
-		@test header["deep_littre_commit"] == commit(deep_littre_root)
+		@test all(header[key] == value for (key, value) in repository_state())
 		@test !haskey(header, "repository_commit")
 
 		lines = JSON.parse.(readlines(joinpath(output_dir, "responses.jsonl")))
@@ -199,6 +199,23 @@
 			protected = Set([(first(sample_item(1).anchor), sample_item(1).surface_sha256)]),
 		)
 		@test isempty(read_output(output_dir, "traits.txt"))
+	end
+
+	@testset "protected samples have to be found" begin
+		samples_dir = mktempdir()
+		add_sample(name, role) = write(
+			joinpath(mkpath(joinpath(samples_dir, name)), "manifest.toml"),
+			"role = \"$(role)\"\n",
+		)
+		@test_throws "no samples at" ReplayTool.protected_sample_dirs(
+			joinpath(samples_dir, "missing"),
+		)
+		add_sample("first", "development")
+		@test_throws "no protected or final sample" ReplayTool.protected_sample_dirs(
+			samples_dir,
+		)
+		add_sample("second", "protected")
+		@test basename.(ReplayTool.protected_sample_dirs(samples_dir)) == ["second"]
 	end
 
 	@testset "an existing directory is left alone" begin
