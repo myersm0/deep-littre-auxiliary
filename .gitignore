@@ -1,2 +1,4 @@
 .sf
 .DS_STORE
+benchmark/samples/*/*/
+benchmark/samples/decomposition_population_*/

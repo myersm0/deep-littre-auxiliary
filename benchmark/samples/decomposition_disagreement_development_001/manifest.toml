@@ -1,0 +1,73 @@
+agreement_items_sha256 = "c088be5af86a4488f10ff23a73c6aa6d04892b3d91f09cc7dd37ea975395db21"
+agreement_models = ["qwen4:35b-a3b", "gemma4:31b"]
+created_utc = "2026-12-22T21:56:30.672"
+design = "stratified_by_agreement_category"
+drawn_from = "decomposition_population_n244769_seed20260906_abc"
+excluded_from_frame = 0
+floor = 5
+frame = "disagreements"
+frame_size = 1925
+headword_initials = "AB"
+julia_version = "1.13.5"
+pass = "decomposition"
+pass_version = 1
+patched_source_sha256 = "1f493cf01706a4047b0f82c3d966952ad4d4c5a76364e94c3dc52c0084fc7fad"
+population = "decomposition_blocks"
+population_hash = "27822d94d5cc7434ec1bdaf5bacc52a2ad8c2a9d35ca45f249a94a3bf0315611"
+population_size = 244769
+population_version = 1
+projection = "block_text"
+projection_version = 2
+repository_commit = "eca2001f966185a99114dd967de471a3894ad93d"
+repository_dirty = true
+rng = "MersenneTwister/randperm"
+role = "development"
+sample_id = "decomposition_disagreement_development_001"
+sample_size = 150
+sampling_unit = "eligible_block"
+seed = 20261222
+
+[strata."both failed"]
+drawn = 5
+frame_size = 9
+inclusion_probability = 0.5555555555555556
+
+[strata."forms differ"]
+drawn = 49
+frame_size = 791
+inclusion_probability = 0.061946902654867256
+
+[strata."gemma4:31b has extra nodes"]
+drawn = 19
+frame_size = 250
+inclusion_probability = 0.076
+
+[strata."only gemma4:31b failed"]
+drawn = 8
+frame_size = 58
+inclusion_probability = 0.13793103448275862
+
+[strata."only qwen4:35b-a3b failed"]
+drawn = 5
+frame_size = 12
+inclusion_probability = 0.4166666666666667
+
+[strata."qwen4:35b-a3b has extra nodes"]
+drawn = 11
+frame_size = 104
+inclusion_probability = 0.10576923076923077
+
+[strata."qwen4:35b-a3b negative, gemma4:31b positive"]
+drawn = 25
+frame_size = 371
+inclusion_probability = 0.0673854447439353
+
+[strata."qwen4:35b-a3b positive, gemma4:31b negative"]
+drawn = 12
+frame_size = 130
+inclusion_probability = 0.09230769230769231
+
+[strata."same forms, glosses differ"]
+drawn = 16
+frame_size = 200
+inclusion_probability = 0.08

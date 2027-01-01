@@ -1,0 +1,68 @@
+agreement_items_sha256 = "c088be5af86a4488f10ff23a73c6aa6d04892b3d91f09cc7dd37ea975395db21"
+agreement_models = ["qwen4:35b-a3b", "gemma4:31b"]
+created_utc = "2026-12-22T21:56:33.115"
+design = "stratified_by_agreement_category"
+drawn_from = "decomposition_population_n244769_seed20260906_abc"
+excluded_from_frame = 98
+floor = 5
+frame = "disagreements"
+frame_size = 2142
+headword_initials = "C"
+julia_version = "1.13.5"
+pass = "decomposition"
+pass_version = 1
+patched_source_sha256 = "1f493cf01706a4047b0f82c3d966952ad4d4c5a76364e94c3dc52c0084fc7fad"
+population = "decomposition_blocks"
+population_hash = "27822d94d5cc7434ec1bdaf5bacc52a2ad8c2a9d35ca45f249a94a3bf0315611"
+population_size = 244769
+population_version = 1
+projection = "block_text"
+projection_version = 2
+repository_commit = "eca2001f966185a99114dd967de471a3894ad93d"
+repository_dirty = true
+rng = "MersenneTwister/randperm"
+role = "protected"
+sample_id = "decomposition_disagreement_protected_001"
+sample_size = 100
+sampling_unit = "eligible_block"
+seed = 20261223
+
+[strata."both failed"]
+drawn = 1
+frame_size = 1
+inclusion_probability = 1.0
+
+[strata."forms differ"]
+drawn = 35
+frame_size = 989
+inclusion_probability = 0.03538928210313448
+
+[strata."gemma4:31b has extra nodes"]
+drawn = 12
+frame_size = 228
+inclusion_probability = 0.05263157894736842
+
+[strata."only gemma4:31b failed"]
+drawn = 7
+frame_size = 52
+inclusion_probability = 0.1346153846153846
+
+[strata."qwen4:35b-a3b has extra nodes"]
+drawn = 8
+frame_size = 104
+inclusion_probability = 0.07692307692307693
+
+[strata."qwen4:35b-a3b negative, gemma4:31b positive"]
+drawn = 14
+frame_size = 314
+inclusion_probability = 0.044585987261146494
+
+[strata."qwen4:35b-a3b positive, gemma4:31b negative"]
+drawn = 9
+frame_size = 150
+inclusion_probability = 0.06
+
+[strata."same forms, glosses differ"]
+drawn = 14
+frame_size = 304
+inclusion_probability = 0.046052631578947366
