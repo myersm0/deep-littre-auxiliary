@@ -1,0 +1,75 @@
+agreement_items_sha256 = "e4d2066d56e97416ac2cc80bbfb5747d025fd26beb927cc0c1532debc2fd66cb"
+agreement_models = ["gemma4:31b", "qwen4:35b-a3b"]
+auxiliary_commit = "fc3b2e718552403bd0a7fd34794cf920c9c2bb48"
+auxiliary_dirty = false
+created_utc = "2027-01-01T21:51:49.938"
+deep_littre_commit = "1788f7f6d8511b9f7b77cb7407a85a24bc7f4d7e"
+deep_littre_dirty = false
+design = "stratified_by_agreement_category"
+drawn_from = "decomposition_population_n244769_seed20260906_abc"
+excluded_from_frame = 104
+floor = 5
+frame = "disagreements"
+frame_size = 4062
+headword_initials = "ABC"
+julia_version = "1.13.6"
+pass = "decomposition"
+pass_version = 1
+patched_source_sha256 = "1f493cf01706a4047b0f82c3d966952ad4d4c5a76364e94c3dc52c0084fc7fad"
+population = "decomposition_blocks"
+population_hash = "27822d94d5cc7434ec1bdaf5bacc52a2ad8c2a9d35ca45f249a94a3bf0315611"
+population_size = 244769
+population_version = 1
+projection = "block_text"
+projection_version = 2
+rng = "MersenneTwister/randperm"
+role = "development"
+sample_id = "decomposition_disagreement_development_002"
+sample_size = 4062
+sampling_unit = "eligible_block"
+seed = 20270101
+
+[strata."both failed"]
+drawn = 12
+frame_size = 12
+inclusion_probability = 1.0
+
+[strata."forms differ"]
+drawn = 1767
+frame_size = 1767
+inclusion_probability = 1.0
+
+[strata."gemma4:31b has extra nodes"]
+drawn = 500
+frame_size = 500
+inclusion_probability = 1.0
+
+[strata."gemma4:31b negative, qwen4:35b-a3b positive"]
+drawn = 283
+frame_size = 283
+inclusion_probability = 1.0
+
+[strata."gemma4:31b positive, qwen4:35b-a3b negative"]
+drawn = 677
+frame_size = 677
+inclusion_probability = 1.0
+
+[strata."only gemma4:31b failed"]
+drawn = 76
+frame_size = 76
+inclusion_probability = 1.0
+
+[strata."only qwen4:35b-a3b failed"]
+drawn = 18
+frame_size = 18
+inclusion_probability = 1.0
+
+[strata."qwen4:35b-a3b has extra nodes"]
+drawn = 209
+frame_size = 209
+inclusion_probability = 1.0
+
+[strata."same forms, glosses differ"]
+drawn = 520
+frame_size = 520
+inclusion_probability = 1.0
