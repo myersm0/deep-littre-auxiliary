@@ -21,7 +21,7 @@ Every sample has a role. A `development` sample can be looked at freely, and can
 | `decomposition_protected_003` | protected | the population | 200 | 200 | the accuracy of each model and of the method |
 | `decomposition_population_n244769_seed20260906_abc` | development | the population, the blocks whose headwords begin with A, B or C | 51,762 | none | the A–C runs; not committed |
 | `decomposition_disagreement_development_001` | development | the blocks where the A–C runs disagree, headwords in A and B, by kind of disagreement | 150 | 21 | developing how disagreements are resolved |
-| `decomposition_disagreement_protected_001` | protected | the blocks where the A–C runs disagree, headwords in C, by kind of disagreement | 100 | not committed | measuring how disagreements are resolved |
+| `decomposition_disagreement_protected_001` | protected | the blocks where the A–C runs disagree, headwords in C, by kind of disagreement | 100 | none | measuring how disagreements are resolved |
 | `decomposition_disagreement_development_002` | development | every block where the replayed A–C runs disagree, except the protected ones | 4,062 | none | Opus's answers on the disagreements, for the accepted set |
 
 Development 004 and 005 were drawn as protected samples, and then demoted because their items shaped the guidance. Their gold is as optimistic as the other development samples' gold.
